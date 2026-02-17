@@ -1,0 +1,148 @@
+# ==============================================================================
+# SCREENING MODULE - COURSE CRITERIA CONFIGURATION
+# ==============================================================================
+# Defines courses and their eligibility criteria for CV screening.
+# All criteria are evaluated semantically by the screening agent.
+#
+# Education levels (ordered): high_school, diploma, bachelor, master, phd
+# Criterion required: true means candidate MUST meet it to be eligible
+# Criterion required: false means it's a bonus/preferred qualifier
+
+screening:
+  version: "1.0"
+  default_confidence_threshold: 0.7
+  scoring:
+    required_weight: 0.7       # Weight for required criteria in overall score
+    preferred_weight: 0.3      # Weight for preferred/optional criteria
+  eligibility_thresholds:
+    eligible: 0.7              # Score >= 0.7 -> eligible
+    requires_review: 0.5       # Score >= 0.5 -> requires_review
+    # Score < 0.5 -> not_eligible
+
+# ==============================================================================
+# COURSE DEFINITIONS
+# ==============================================================================
+courses:
+  securities_investment_fundamentals:
+    name: "Securities & Investment Fundamentals"
+    code: "SIF-101"
+    description: "Foundation course for securities industry professionals covering market structures, investment instruments, and regulatory frameworks."
+    criteria:
+      education:
+        minimum_level: "bachelor"
+        preferred_fields:
+          - "finance"
+          - "economics"
+          - "accounting"
+          - "business administration"
+          - "mathematics"
+          - "statistics"
+        required: true
+      experience:
+        minimum_years: 2
+        preferred_domains:
+          - "finance"
+          - "banking"
+          - "investment"
+          - "securities"
+          - "capital markets"
+          - "asset management"
+        required: false
+      certifications:
+        preferred:
+          - "CFA"
+          - "CISI"
+          - "Series 7"
+          - "CPA"
+          - "ACCA"
+        required: false
+      skills:
+        required:
+          - "analytical skills"
+        preferred:
+          - "financial analysis"
+          - "risk assessment"
+          - "portfolio management"
+          - "quantitative analysis"
+
+  advanced_portfolio_management:
+    name: "Advanced Portfolio Management"
+    code: "APM-301"
+    description: "Advanced course covering portfolio construction, risk management, and performance attribution for experienced finance professionals."
+    criteria:
+      education:
+        minimum_level: "master"
+        preferred_fields:
+          - "finance"
+          - "economics"
+          - "financial engineering"
+          - "mathematics"
+          - "quantitative finance"
+        required: true
+      experience:
+        minimum_years: 5
+        preferred_domains:
+          - "portfolio management"
+          - "asset management"
+          - "investment banking"
+          - "hedge funds"
+          - "wealth management"
+        required: true
+      certifications:
+        preferred:
+          - "CFA"
+          - "CAIA"
+          - "FRM"
+          - "CFA Level 2+"
+        required: false
+      skills:
+        required:
+          - "portfolio construction"
+          - "risk management"
+        preferred:
+          - "derivatives pricing"
+          - "performance attribution"
+          - "asset allocation"
+          - "quantitative modeling"
+          - "fixed income analysis"
+
+  regulatory_compliance_certification:
+    name: "Regulatory Compliance Certification"
+    code: "RCC-201"
+    description: "Comprehensive course on securities regulation, compliance frameworks, and anti-money laundering for compliance professionals."
+    criteria:
+      education:
+        minimum_level: "bachelor"
+        preferred_fields:
+          - "law"
+          - "finance"
+          - "business administration"
+          - "economics"
+          - "accounting"
+        required: true
+      experience:
+        minimum_years: 3
+        preferred_domains:
+          - "compliance"
+          - "legal"
+          - "regulatory affairs"
+          - "banking"
+          - "securities"
+          - "audit"
+        required: true
+      certifications:
+        preferred:
+          - "CAMS"
+          - "CFE"
+          - "ICA Certificate"
+          - "CISI Compliance"
+        required: false
+      skills:
+        required:
+          - "regulatory knowledge"
+        preferred:
+          - "anti-money laundering"
+          - "know your customer"
+          - "risk assessment"
+          - "report writing"
+          - "policy development"

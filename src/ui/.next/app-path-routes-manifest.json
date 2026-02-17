@@ -1,0 +1,18 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/applications/[id]/page": "/applications/[id]",
+  "/applications/new/page": "/applications/new",
+  "/applications/page": "/applications",
+  "/documents/[id]/page": "/documents/[id]",
+  "/documents/page": "/documents",
+  "/generation/page": "/generation",
+  "/ground-truth/page": "/ground-truth",
+  "/insights/page": "/insights",
+  "/page": "/",
+  "/screening-history/page": "/screening-history",
+  "/screening/page": "/screening",
+  "/shipments/page": "/shipments",
+  "/upload/page": "/upload",
+  "/validation/page": "/validation"
+}

@@ -1,0 +1,449 @@
+CRITICAL Issues (Fix Immediately)
+
+  1. SQL Injection Vulnerabilities
+
+  Files: modules/extraction/storage/backends/postgresql_backend.py:304,347,
+  modules/extraction/ground_truth/ground_truth_service.py:215
+  # UNSAFE - key is interpolated directly into SQL
+  query += f" AND data->>'{key}' = ${i}"
+  User-controlled keys are interpolated into SQL queries. Must use
+  parameterized column references or a whitelist.
+
+  2. Unsafe eval() in Validation
+
+  File: modules/extraction/validation/validators/advanced_validators.py:274
+  eval(expression, {"__builtins__": {}}, data)
+  Even with restricted builtins, eval() is exploitable. Must use
+  ast.literal_eval() or a safe expression parser.
+
+  3. Validation Sessions Are In-Memory Only
+
+  File: modules/validation_engine/core/session_manager.py:32
+  _sessions: Dict[UUID, ValidationContext] = {}
+  All validation sessions are lost on server restart. For 500 users this is a
+  data loss risk. Must persist to Redis or PostgreSQL.
+
+  4. Hardcoded Secrets and IPs in Config
+
+  File: src/api/config.py
+  - CORS origins contain hardcoded IP addresses (54.87.52.48)
+  - Default API key "dev-key-12345" ships in code
+  - Must move all secrets to environment variables exclusively
+
+  5. Rate Limiter Memory Leak (In-Memory Variant)
+
+  File: src/api/v1/dependencies/rate_limit.py:34
+  The requests dictionary grows unbounded - old clients never get cleaned up.
+  With 500 users this will consume significant memory over time.
+
+  ---
+  HIGH Priority Issues
+
+  6. No Retry Logic for External APIs
+
+  File: modules/extraction/parser/reducto_provider.py
+  Network failures to Reducto API cause immediate failure with no retry. Must
+  implement exponential backoff for transient errors.
+
+  7. API Key Timing Attack
+
+  File: src/api/v1/dependencies/auth.py:52
+  if api_key not in settings.API_KEYS:  # Timing-vulnerable
+  Uses in operator which leaks key length via timing. Must use
+  secrets.compare_digest().
+
+  8. Admin Access Unimplemented
+
+  File: src/api/v1/dependencies/auth.py:108
+  # TODO: Implement role-based access control
+  # For now, all valid API keys have admin access
+  All authenticated users have admin access. Must implement RBAC for 500
+  users.
+
+  9. Race Conditions in Document Operations
+
+  File: src/api/v1/endpoints/documents.py:668-669
+  - Document approval re-extracts without locking
+  - Multi-page uploads lack atomicity
+  - Duplicate checking in PostgreSQL backend has a TOCTOU race
+
+  10. Thread-Unsafe Singletons
+
+  Files: modules/extraction/parser/ai_semantic_enhancer.py:410,
+  shared/utils/document_type_detector.py
+  Global singleton instances without locks will corrupt state under concurrent
+   requests from 500 users.
+
+  11. Documents Endpoint is 1400+ Lines
+
+  File: src/api/v1/endpoints/documents.py
+  This single file handles upload, extraction, retrieval, pagination,
+  approval, field updates, page management, and MIME detection. Must split
+  into focused service modules.
+
+  ---
+  MEDIUM Priority Issues
+
+  12. Massive Code Duplication
+
+  Duplicated Logic: _get_nested_value()
+  Locations: 6+ validators each have their own copy
+  ────────────────────────────────────────
+  Duplicated Logic: _get_field_from_documents()
+  Locations: 5+ validators
+  ────────────────────────────────────────
+  Duplicated Logic: MIME type mappings
+  Locations: documents.py lines 54-64 AND 900-907
+  ────────────────────────────────────────
+  Duplicated Logic: Validation node logic
+  Locations: validation_nodes.py duplicates engine.py
+  ────────────────────────────────────────
+  Duplicated Logic: Config loading
+  Locations: document_types.py vs document_type_detector.py
+  ────────────────────────────────────────
+  Duplicated Logic: Schema definitions
+  Locations: reducto_schemas.py hardcodes what Pydantic schemas already define
+
+  13. Missing Connection Pooling & Monitoring
+
+  - PostgreSQL backend calls get_session() without pool size management
+  - Redis client has 50-connection pool but no monitoring
+  - No circuit breaker for failed external services
+
+  14. Hardcoded Magic Values Throughout
+
+  - Timeouts: 600, 30, 60, 10 in reducto_provider.py
+  - VAT rate 0.05 in customs validator
+  - Confidence threshold 0.70 in validation engine
+  - Fuzzy match threshold 0.85 in synonym mapper
+  - Retry max_retries=3 in workflow
+  - Rate limits 20/60s and 100/60s in redis_rate_limiter.py
+
+  All should be in config files.
+
+  15. Incomplete Implementations Shipped as Features
+
+  - Google Document AI provider is a stub (all methods raise
+  NotImplementedError)
+  - _parse_table_with_ai() and _parse_blocks_with_ai() return empty dicts
+  - LLM synonym mapping is TODO
+  - Version control revalidation is incomplete
+  - Workflow resume just updates status without actually resuming
+
+  16. datetime.utcnow() Usage
+
+  Multiple files use the deprecated datetime.utcnow() which is timezone-naive.
+   Must use datetime.now(timezone.utc) for correct timezone handling.
+
+  17. No Request Tracing
+
+  No correlation IDs or distributed tracing. With 500 concurrent users,
+  debugging issues across async operations will be nearly impossible.
+
+  18. Inefficient Pagination
+
+  File: src/api/v1/endpoints/documents.py:456-462
+  Loads ALL documents then slices in Python. Must use SQL LIMIT/OFFSET or
+  cursor-based pagination.
+
+  ---
+  Agentic Workflow Improvements
+
+  19. LangGraph Workflow Gaps
+
+  - No checkpointing: State is lost on interruption - LangGraph supports
+  checkpointers (Redis, PostgreSQL) natively
+  - No human-in-the-loop: The AWAITING_USER status exists but workflow doesn't
+   actually pause and resume
+  - No streaming: Results are returned only after full completion - should
+  stream intermediate results
+  - No parallel node execution: Validation nodes run sequentially -
+  independent validators should run in parallel
+
+  20. Missing Event System
+
+  For 500 users, you need:
+  - WebSocket/SSE for real-time updates on document processing status
+  - Event bus (Redis Pub/Sub or similar) for inter-module communication
+  - Webhook delivery with retry (currently defined in request models but not
+  implemented)
+  - Async job queue (Celery is in requirements but not integrated)
+
+  21. No Background Job Infrastructure
+
+  BackgroundTasks is used for document parsing but:
+  - No job status tracking beyond database polling
+  - No job retry on failure
+  - No job priority or queuing
+  - No dead letter queue for failed jobs
+  - Celery is listed in requirements-api.txt but never used
+
+  ---
+  Scalability Concerns (500 Users)
+
+  22. Single Worker Architecture
+
+  - start_api.sh runs a single uvicorn process with --reload (dev mode)
+  - No Gunicorn/multi-worker configuration
+  - In-memory rate limiter doesn't work across workers
+  - Must configure: gunicorn -w 4 -k uvicorn.workers.UvicornWorker
+
+  23. No Caching Layer
+
+  - Document type configs reloaded from YAML on every request
+  - LLM responses not cached
+  - Parsed document results not cached
+  - CET file loaded into memory per-process (duplicated across workers)
+
+  24. File Storage is Local Disk
+
+  Uploaded files go to src/api/uploads/ on local disk. Must use object storage
+   (S3/MinIO) for horizontal scaling.
+
+  25. No Health Checks for Dependencies
+
+  Startup doesn't verify Redis, PostgreSQL, or external APIs are reachable.
+  Add readiness/liveness probes.
+
+  ---
+  Security Hardening
+
+  26. Missing Security Features
+
+  - No file content validation (virus scanning, magic byte checking)
+  - No input sanitization on document types and field names
+  - No audit trail for data modifications
+  - No API key rotation mechanism
+  - Ground truth and screening endpoints lack authentication
+  - Uploaded files stored with predictable UUID paths
+  - .env copy file exists in project root (potential secret exposure)
+
+  ---
+  Quick Wins (High Impact, Low Effort)
+
+  1. Extract _get_nested_value() to shared/utils/helpers.py - eliminates 6+
+  duplicates
+  2. Move all magic numbers to config YAML files - one afternoon of work
+  3. Replace eval() with ast.literal_eval() - one line fix
+  4. Add secrets.compare_digest() for API key comparison - one line fix
+  5. Replace datetime.utcnow() with datetime.now(timezone.utc) -
+  find-and-replace
+  6. Add .gitignore entries for generated_documents/, uploads/, .env copy
+  7. Delete incomplete Google provider stub or mark clearly as
+  not-for-production
+  8. Pin all dependency versions in requirements.txt (most are unpinned)
+  9. Remove commented-out code (ValidationResponse in responses.py, etc.)
+  10. Add LangGraph checkpointer - built-in Redis checkpointer is ~5 lines of
+  config
+
+
+   1. Current LangGraph Workflows — What's There                               
+
+  Validation Workflow (validation_workflow.py):
+  - 6-node linear graph: INITIALIZE → NORMALIZE → VALIDATE → ANALYZE →
+  [conditional] → REPORT → END
+  - One conditional edge after analysis (routes based on discrepancy severity)
+  - Compile-time graph building, singleton instance
+
+  Screening Workflow (screening_agent.py):
+  - 4-node linear graph: initialize → evaluate_criteria → calculate_score →
+  generate_recommendation → END
+  - Fully linear — no branching at all
+
+  Both are functional but minimal. Here are the gaps:
+
+  ---
+  2. Critical Agentic Workflow Gaps
+
+  A. No Checkpointing / State Persistence
+  - Both workflows run in-memory only. If the process crashes mid-workflow,
+  all progress is lost
+  - The resume() method in validation_workflow.py:205-256 is fake — it just
+  returns WorkflowStatus.COMPLETED without actually resuming from where it
+  left off
+  - LangGraph supports SqliteSaver / PostgresSaver checkpointers — neither is
+  used
+
+  B. No Parallel Node Execution
+  - Validation runs validators sequentially in validate_node (line 116-191 of
+  validation_nodes.py)
+  - For 500 users submitting documents concurrently, this is a bottleneck
+  - LangGraph supports parallel branches via Send() API or parallel node
+  groups — unused
+
+  C. No Human-in-the-Loop (HITL)
+  - require_user_confirmation_node sets awaiting_user: True but there's no
+  actual interrupt mechanism
+  - LangGraph has interrupt_before / interrupt_after for real HITL — not used
+  - The workflow just continues straight through to generate_report after
+  "requiring" confirmation
+
+  D. No Retry / Error Recovery
+  - Both workflows have try/except but no retry logic
+  - max_retries: 3 exists in the state definition but is never checked or used
+  - LLM calls in evaluate_criteria_node and generate_recommendation_node have
+  zero retry — one transient API failure kills the whole screening
+
+  E. No Streaming / Progress Events
+  - No astream_events() usage — clients have no way to track workflow progress
+  - Both workflows are fire-and-forget: call ainvoke(), wait for full
+  completion
+  - For long-running validations with multiple documents, this means the
+  client just hangs
+
+  F. No Timeout Handling
+  - No per-node or per-workflow timeouts
+  - An LLM call that hangs will block the entire workflow indefinitely
+  - No circuit breaker for external service calls (Reducto, LLM providers)
+
+  G. Logic Duplication
+  - modules/validation_engine/core/engine.py duplicates the same validation
+  orchestration that validation_nodes.py does
+  - Two separate code paths for the same operation — maintenance nightmare
+
+  ---
+  3. Missing Event System
+
+  There is no event system at all. Here's what's needed for production:
+
+  A. Workflow Event Bus
+  Events that should be emitted:
+  - document.uploaded
+  - document.extraction.started / completed / failed
+  - validation.started / step.completed / completed / failed
+  - screening.started / completed
+  - discrepancy.detected / resolved / escalated
+  - user.confirmation.required / received
+
+  Currently none of these exist. The only "events" are appended strings in
+  messages: List[str] — not queryable, not subscribable, not persistent.
+
+  B. Real-Time Client Notifications
+  - No WebSocket or SSE endpoints
+  - The API is purely request-response
+  - For 500 users, they need to submit a document and get real-time progress
+  updates, not poll an endpoint
+
+  C. Async Job Queue
+  - Document extraction, validation, and screening all run synchronously
+  within the API request
+  - No background job infrastructure (Celery, ARQ, Dramatiq, or even asyncio
+  task queues)
+  - A single large PDF extraction blocks the API thread
+
+  D. Webhook Delivery
+  - No outbound webhook system for integrating with external systems
+  - No retry with exponential backoff for failed deliveries
+
+  ---
+  4. Recommended Architecture
+
+  Here's what the agentic layer should look like for production with 500
+  users:
+
+  Layer 1: Event Bus (Core)
+  shared/events/
+  ├── event_bus.py          # Redis Streams or PostgreSQL LISTEN/NOTIFY
+  ├── event_types.py        # Typed event definitions
+  ├── handlers/             # Event handlers (fan-out)
+  │   ├── notification_handler.py
+  │   ├── audit_handler.py
+  │   └── webhook_handler.py
+  └── middleware.py          # FastAPI middleware to emit request events
+
+  Layer 2: Job Queue
+  shared/jobs/
+  ├── queue.py              # ARQ (async Redis queue) or Celery
+  ├── workers/
+  │   ├── extraction_worker.py
+  │   ├── validation_worker.py
+  │   └── screening_worker.py
+  └── scheduler.py          # Periodic jobs (cleanup, retry dead letters)
+
+  Layer 3: Enhanced LangGraph Workflows
+  - Add PostgresSaver checkpointer to both workflows
+  - Use interrupt_before for real HITL at require_user_confirmation
+  - Add parallel validator execution using Send() API
+  - Add astream_events() for real-time progress
+  - Add per-node timeouts using asyncio.wait_for()
+  - Add retry decorators on LLM calls (tenacity)
+  - Remove engine.py duplication — single source of truth
+
+  Layer 4: Real-Time API
+  src/api/v1/endpoints/
+  ├── websocket.py          # WebSocket for real-time progress
+  └── events.py             # SSE endpoint for lighter clients
+
+  # Or use FastAPI's StreamingResponse with astream_events()
+
+  Layer 5: Workflow Orchestration Improvements
+  - Add a master orchestrator that chains: Extract → Validate → Screen
+  - Add conditional sub-workflows (e.g., re-extract on low confidence)
+  - Add fan-out/fan-in for multi-document validation
+  - Add dead letter queue for permanently failed workflows
+  - Add workflow versioning (so in-flight workflows aren't broken by deploys)
+
+  ---
+  5. Priority Implementation Order
+
+  Priority: P0
+  Item: Add LangGraph checkpointer (PostgresSaver)
+  Impact: Crash recovery, real HITL
+  Effort: Low
+  ────────────────────────────────────────
+  Priority: P0
+  Item: Background job queue for extraction/validation
+  Impact: Unblock API threads
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P1
+  Item: Implement retry with backoff on LLM calls
+  Impact: Resilience
+  Effort: Low
+  ────────────────────────────────────────
+  Priority: P1
+  Item: Add per-node timeouts
+  Impact: Prevent hung workflows
+  Effort: Low
+  ────────────────────────────────────────
+  Priority: P1
+  Item: Remove engine.py duplication
+  Impact: Maintainability
+  Effort: Low
+  ────────────────────────────────────────
+  Priority: P1
+  Item: Real HITL with interrupt_before
+  Impact: Correct user confirmation flow
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P2
+  Item: Event bus (Redis Streams)
+  Impact: Observability, extensibility
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P2
+  Item: SSE/WebSocket for progress
+  Impact: User experience
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P2
+  Item: Parallel validator execution
+  Impact: Performance at scale
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P3
+  Item: Webhook delivery system
+  Impact: External integration
+  Effort: Medium
+  ────────────────────────────────────────
+  Priority: P3
+  Item: Master orchestration pipeline
+  Impact: End-to-end automation
+  Effort: High
+  ────────────────────────────────────────
+  Priority: P3
+  Item: Workflow versioning
+  Impact: Safe deployments
+  Effort: High
+
+
