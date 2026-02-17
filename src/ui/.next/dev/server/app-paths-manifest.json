@@ -1,6 +1,0 @@
-{
-  "/applications/[id]/page": "app/applications/[id]/page.js",
-  "/applications/new/page": "app/applications/new/page.js",
-  "/applications/page": "app/applications/page.js",
-  "/page": "app/page.js"
-}
